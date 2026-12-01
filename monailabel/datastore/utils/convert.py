@@ -291,8 +291,8 @@ def _highdicom_nifti_to_dicom_seg(
     except (AttributeError, NameError):
         software_version = "MONAI Label"
 
-    # Get consistent timestamp for all DICOM attributes
-    dt_now = datetime.datetime.now()
+    # Get consistent timestamp for all DICOM attributes (local time, with its UTC offset)
+    dt_now = datetime.datetime.now().astimezone()
 
     # DICOM series number is 4 digits max (0-9999)
     MAX_SERIES_NUMBER = 9999

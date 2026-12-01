@@ -10,13 +10,17 @@
 # limitations under the License.
 
 import os
+import shutil
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 import numpy as np
 import pydicom
 import SimpleITK as sitk
 from monai.transforms import LoadImage
+from pydicom.data import get_testdata_file
 
 from monailabel.datastore.utils.convert import (
     binary_to_image,
@@ -828,6 +832,30 @@ class TestConvert(unittest.TestCase):
             assert result == ""
         finally:
             os.unlink(label)
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "time.tzset is not available on this platform")
+    def test_timezone_offset_from_utc_highdicom(self):
+        """TimezoneOffsetFromUTC gives the local offset that SeriesDate/SeriesTime are written in."""
+        series_dir = tempfile.mkdtemp()
+        source = shutil.copy(get_testdata_file("CT_small.dcm"), series_dir)
+        reference_image = sitk.ReadImage(source)
+        label_array = np.zeros(sitk.GetArrayFromImage(reference_image).shape, dtype=np.uint8)
+        label_array[:, 40:80, 40:80] = 1
+        label = self._create_label_file(label_array, reference_image)
+
+        # POSIX TZ string for UTC+05:30
+        with mock.patch.dict(os.environ, {"TZ": "IST-05:30"}):
+            time.tzset()
+            try:
+                result = nifti_to_dicom_seg(series_dir, label, [{"name": "box"}], use_itk=False)
+            finally:
+                os.unlink(label)
+                shutil.rmtree(series_dir)
+        time.tzset()
+
+        dcm = pydicom.dcmread(result)
+        os.unlink(result)
+        assert dcm.TimezoneOffsetFromUTC == "+0530", f"Got {dcm.TimezoneOffsetFromUTC}"
 
     def test_dicom_seg_metadata_completeness(self):
         """Test that generated DICOM SEG has all required metadata."""
